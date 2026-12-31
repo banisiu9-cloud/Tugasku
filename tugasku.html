@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2f3a5f">
+<title>TugasKu</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:Inter,Roboto,system-ui,sans-serif}
+:root{--bg:#f5f2ec;--card:#fffdf9;--text:#262a36;--muted:#7b7a83;--navy:#2f3a5f;--gold:#c6a15b;--line:#e8e2d7;--red:#a8505a}
+body{background:var(--bg);color:var(--text);max-width:480px;margin:0 auto;padding:20px 18px}
+.hero{background:linear-gradient(140deg,#35426b,#232b47);color:#f7f1e4;border-radius:24px;padding:24px 22px;margin-bottom:16px;box-shadow:0 14px 30px rgba(35,43,71,.22)}
+.hero h2{font-family:Georgia,serif;font-weight:500;font-size:30px;letter-spacing:.5px}
+#ringkas{color:var(--gold);font-size:13px;margin-top:6px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:10px;box-shadow:0 4px 14px rgba(60,50,30,.05)}
+input{width:100%;padding:13px 14px;border:1px solid var(--line);border-radius:12px;margin-bottom:10px;font-size:14px;background:var(--bg);color:var(--text);outline:none}
+input:focus{border-color:var(--gold)}
+.row{display:flex;gap:10px}
+button{border:0;border-radius:12px;font-weight:600;cursor:pointer}
+.add{width:100%;background:var(--navy);color:#f7f1e4;padding:13px;letter-spacing:.3px}
+.item{display:flex;align-items:center;gap:14px}
+.item input{width:22px;height:22px;margin:0;accent-color:var(--navy);flex:none}
+.item div{flex:1;overflow-wrap:anywhere}
+.item b{font-weight:600;font-size:15px}
+.item small{display:block;color:var(--muted);margin-top:3px}
+.done{opacity:.6}
+.done b{text-decoration:line-through}
+.late{border-left:4px solid var(--red)}
+.late small{color:var(--red)}
+.del{background:none;color:var(--muted);padding:6px;font-weight:500;font-size:12px}
+h3{font-size:11px;color:var(--gold);letter-spacing:1.5px;text-transform:uppercase;margin:18px 4px 8px}
+</style>
+</head>
+<body>
+<div class="hero"><h2>TugasKu</h2><div id="ringkas"></div></div>
+<form class="card" id="form">
+  <input id="nama" placeholder="Tugas atau jadwal (cth: PR Matematika)" required>
+  <div class="row"><input type="date" id="tgl" required><input type="time" id="jam"></div>
+  <button class="add">+ Tambah</button>
+</form>
+<div id="daftar"></div>
+<script>
+const KEY = "tugasku_v1";
+let data = [];
+try { data = JSON.parse(localStorage.getItem(KEY)) || []; } catch (_) {}
+const $ = (id) => document.getElementById(id);
+const lokal = (d) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+
+function simpan() { localStorage.setItem(KEY, JSON.stringify(data)); render(); }
+
+function render() {
+  const hariIni = lokal(new Date());
+  $("ringkas").textContent = `${data.filter((t) => !t.selesai).length} belum selesai`;
+  const grup = [
+    ["Terlewat", (t) => !t.selesai && t.tgl < hariIni],
+    ["Hari ini", (t) => !t.selesai && t.tgl === hariIni],
+    ["Nanti", (t) => !t.selesai && t.tgl > hariIni],
+    ["Selesai", (t) => t.selesai]
+  ];
+  $("daftar").replaceChildren();
+  grup.forEach(([judul, cocok]) => {
+    const list = data.filter(cocok).sort((a, b) => (a.tgl + a.jam).localeCompare(b.tgl + b.jam));
+    if (!list.length) return;
+    const h = document.createElement("h3");
+    h.textContent = judul;
+    $("daftar").append(h);
+    list.forEach((t) => {
+      const el = document.createElement("div");
+      el.className = "card item" + (t.selesai ? " done" : judul === "Terlewat" ? " late" : "");
+      el.innerHTML = `<input type="checkbox"><div><b></b><small></small></div><button class="del">Hapus</button>`;
+      el.querySelector("b").textContent = t.nama;
+      el.querySelector("small").textContent =
+        new Date(t.tgl + "T00:00").toLocaleDateString("id-ID", { weekday: "short", day: "numeric", month: "short" }) + (t.jam ? " · " + t.jam : "");
+      el.querySelector("input").checked = t.selesai;
+      el.querySelector("input").onchange = (e) => { t.selesai = e.target.checked; simpan(); };
+      el.querySelector("button").onclick = () => { if (confirm("Hapus?")) { data = data.filter((x) => x !== t); simpan(); } };
+      $("daftar").append(el);
+    });
+  });
+}
+
+$("form").onsubmit = (e) => {
+  e.preventDefault();
+  data.push({ nama: $("nama").value.trim(), tgl: $("tgl").value, jam: $("jam").value, selesai: false });
+  e.target.reset();
+  $("tgl").value = lokal(new Date());
+  simpan();
+};
+$("tgl").value = lokal(new Date());
+render();
+</script>
+</body>
+</html>
