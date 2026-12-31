@@ -38,10 +38,21 @@ label input,label select{margin-top:4px}
 .tag.penting{background:#f6e3e4;color:var(--red);font-weight:700}
 .batal{width:100%;background:none;color:var(--muted);padding:10px}
 .filter{margin-top:14px}
+select{padding-left:8px;padding-right:2px}
+body{padding-bottom:96px}
+[hidden]{display:none!important}
+textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--text);font-size:14px;margin:4px 0 10px;resize:vertical}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;padding:10px 16px;background:var(--card);border-top:1px solid var(--line)}
+nav button{flex:1;background:none;color:var(--muted);padding:11px 4px}
+nav button.on{background:var(--navy);color:#f7f1e4}
+.cek{display:flex;align-items:center;gap:12px;padding:7px 0;overflow-wrap:anywhere}
+.cek input{width:20px;height:20px;margin:0;flex:none;accent-color:var(--navy)}
+.muted{color:var(--muted);font-size:13px}
 </style>
 </head>
 <body>
 <div class="hero"><h2>TugasKu</h2><div id="ringkas"></div></div>
+<div id="hal-tugas">
 <form class="card" id="form">
   <input id="nama" placeholder="Tugas atau jadwal (cth: PR Matematika)" required>
   <div class="row">
@@ -56,8 +67,23 @@ label input,label select{margin-top:4px}
   <button class="add" id="tombol">+ Tambah</button>
   <button type="button" class="batal" id="batal" hidden>Batal edit</button>
 </form>
+</div>
 <select id="saring" class="filter"><option value="">Semua kategori</option><option>Sekolah</option><option>Rumah</option><option>Main</option><option>Lainnya</option></select>
 <div id="daftar"></div>
+<div id="hal-pelajaran" hidden>
+  <div class="card"><b id="judulBesok"></b><div id="tas"></div></div>
+  <div class="card">
+    <label>Atur jadwal hari<select id="hari"><option value="1">Senin</option><option value="2">Selasa</option><option value="3">Rabu</option><option value="4">Kamis</option><option value="5">Jumat</option><option value="6">Sabtu</option></select></label>
+    <label>Pelajaran (satu per baris)<textarea id="mapel" rows="5" placeholder="Matematika&#10;IPA"></textarea></label>
+    <label>Barang lain yang dibawa (satu per baris)<textarea id="bawa" rows="3" placeholder="Baju olahraga"></textarea></label>
+    <button class="add" id="simpanJadwal">Simpan jadwal</button>
+  </div>
+</div>
+<nav>
+  <button data-hal="tugas" class="on">📝 Tugas</button>
+  <button data-hal="pelajaran">🎒 Pelajaran</button>
+  <button data-hal="selesai">✅ Selesai</button>
+</nav>
 <script>
 const KEY = "tugasku_v1";
 let data = [];
@@ -66,6 +92,7 @@ const $ = (id) => document.getElementById(id);
 const lokal = (d) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 
 let diedit = null;
+let halaman = "tugas";
 
 function berikutnya(t) {
   const hariIni = lokal(new Date());
@@ -114,7 +141,7 @@ function render() {
     ["Selesai", (t) => t.selesai]
   ];
   $("daftar").replaceChildren();
-  grup.forEach(([judul, cocok]) => {
+  grup.filter(([judul]) => (halaman === "selesai") === (judul === "Selesai")).forEach(([judul, cocok]) => {
     const list = data.filter((t) => cocok(t) && (!$("saring").value || (t.kategori || "Lainnya") === $("saring").value))
       .sort((a, b) => (b.prioritas === "Penting") - (a.prioritas === "Penting") || (a.tgl + a.jam).localeCompare(b.tgl + b.jam));
     if (!list.length) return;
@@ -134,7 +161,7 @@ function render() {
         tag.textContent = teks;
         el.querySelector(".tags").append(tag);
       });
-      el.querySelector(".act").onclick = () => mulaiEdit(t);
+      el.querySelector(".act").onclick = () => { bukaHalaman("tugas"); mulaiEdit(t); };
       el.querySelector("input").checked = t.selesai;
       el.querySelector("input").onchange = (e) => { t.selesai = e.target.checked; if (t.selesai && t.ulang && !t.lanjut) { t.lanjut = true; data.push(berikutnya(t)); } simpan(); };
       el.querySelector(".del").onclick = () => { if (confirm("Hapus?")) { data = data.filter((x) => x !== t); if (diedit === t) selesaiEdit(); simpan(); } };
@@ -155,6 +182,68 @@ $("form").onsubmit = (e) => {
 };
 $("batal").onclick = selesaiEdit;
 $("saring").onchange = render;
+const JKEY = "tugasku_jadwal_v1";
+let jadwal = {};
+try { jadwal = JSON.parse(localStorage.getItem(JKEY)) || {}; } catch (_) {}
+const baris = (teks) => String(teks || "").split("\n").map((x) => x.trim()).filter(Boolean);
+const simpanJ = () => localStorage.setItem(JKEY, JSON.stringify(jadwal));
+
+function isiForm() {
+  const h = jadwal[$("hari").value] || {};
+  $("mapel").value = h.mapel || "";
+  $("bawa").value = h.bawa || "";
+}
+
+function renderTas() {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  if (d.getDay() === 0) d.setDate(d.getDate() + 1);
+  const h = jadwal[d.getDay()] || {};
+  const tanggal = lokal(d);
+  if (!jadwal.cek || jadwal.cek.tanggal !== tanggal) jadwal.cek = { tanggal, isi: [] };
+  $("judulBesok").textContent = "Isi tas buat " + d.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "short" });
+  const barang = [...baris(h.mapel).map((m) => "Buku " + m), ...baris(h.bawa)];
+  $("tas").replaceChildren();
+  if (!barang.length) {
+    $("tas").innerHTML = '<p class="muted">Belum ada jadwal. Isi di bawah dulu.</p>';
+    return;
+  }
+  barang.forEach((b) => {
+    const el = document.createElement("label");
+    el.className = "cek";
+    el.innerHTML = '<input type="checkbox"><span></span>';
+    el.querySelector("span").textContent = b;
+    const kotak = el.querySelector("input");
+    kotak.checked = jadwal.cek.isi.includes(b);
+    kotak.onchange = () => {
+      jadwal.cek.isi = jadwal.cek.isi.filter((x) => x !== b);
+      if (kotak.checked) jadwal.cek.isi.push(b);
+      simpanJ();
+    };
+    $("tas").append(el);
+  });
+}
+
+function bukaHalaman(nama) {
+  halaman = nama;
+  $("hal-tugas").hidden = nama !== "tugas";
+  $("hal-pelajaran").hidden = nama !== "pelajaran";
+  $("saring").hidden = $("daftar").hidden = nama === "pelajaran";
+  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("on", b.dataset.hal === nama));
+  if (nama === "pelajaran") renderTas();
+  else render();
+  window.scrollTo(0, 0);
+}
+
+document.querySelectorAll("nav button").forEach((b) => (b.onclick = () => bukaHalaman(b.dataset.hal)));
+$("hari").onchange = isiForm;
+$("simpanJadwal").onclick = () => {
+  jadwal[$("hari").value] = { mapel: $("mapel").value, bawa: $("bawa").value };
+  simpanJ();
+  renderTas();
+  alert("Jadwal tersimpan.");
+};
+isiForm();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("./tk-sw.js").catch(() => {});
 $("tgl").value = lokal(new Date());
 render();
