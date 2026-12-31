@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#2f3a5f">
 <title>TugasKu</title>
+<link rel="manifest" href="./tk-manifest.json">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;font-family:Inter,Roboto,system-ui,sans-serif}
 :root{--bg:#f5f2ec;--card:#fffdf9;--text:#262a36;--muted:#7b7a83;--navy:#2f3a5f;--gold:#c6a15b;--line:#e8e2d7;--red:#a8505a}
@@ -29,15 +30,33 @@ button{border:0;border-radius:12px;font-weight:600;cursor:pointer}
 .late small{color:var(--red)}
 .del{background:none;color:var(--muted);padding:6px;font-weight:500;font-size:12px}
 h3{font-size:11px;color:var(--gold);letter-spacing:1.5px;text-transform:uppercase;margin:18px 4px 8px}
+select{width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;margin-bottom:10px;font-size:14px;background:var(--bg);color:var(--text)}
+label{display:block;flex:1;min-width:0;font-size:11px;color:var(--muted)}
+label input,label select{margin-top:4px}
+.act{background:none;border:0;font-size:12px;font-weight:600;color:var(--navy);padding:6px}
+.tag{display:inline-block;font-size:10px;padding:2px 8px;border-radius:99px;background:var(--bg);margin:5px 4px 0 0;color:var(--muted)}
+.tag.penting{background:#f6e3e4;color:var(--red);font-weight:700}
+.batal{width:100%;background:none;color:var(--muted);padding:10px}
+.filter{margin-top:14px}
 </style>
 </head>
 <body>
 <div class="hero"><h2>TugasKu</h2><div id="ringkas"></div></div>
 <form class="card" id="form">
   <input id="nama" placeholder="Tugas atau jadwal (cth: PR Matematika)" required>
-  <div class="row"><input type="date" id="tgl" required><input type="time" id="jam"></div>
-  <button class="add">+ Tambah</button>
+  <div class="row">
+    <label>Tanggal<input type="date" id="tgl" required></label>
+    <label>Jam (boleh kosong)<input type="time" id="jam"></label>
+  </div>
+  <div class="row">
+    <label>Kategori<select id="kategori"><option>Sekolah</option><option>Rumah</option><option>Main</option><option>Lainnya</option></select></label>
+    <label>Prioritas<select id="prioritas"><option>Biasa</option><option>Penting</option></select></label>
+    <label>Ulangi<select id="ulang"><option value="">Tidak</option><option value="harian">Tiap hari</option><option value="mingguan">Tiap minggu</option><option value="bulanan">Tiap bulan</option></select></label>
+  </div>
+  <button class="add" id="tombol">+ Tambah</button>
+  <button type="button" class="batal" id="batal" hidden>Batal edit</button>
 </form>
+<select id="saring" class="filter"><option value="">Semua kategori</option><option>Sekolah</option><option>Rumah</option><option>Main</option><option>Lainnya</option></select>
 <div id="daftar"></div>
 <script>
 const KEY = "tugasku_v1";
@@ -45,6 +64,43 @@ let data = [];
 try { data = JSON.parse(localStorage.getItem(KEY)) || []; } catch (_) {}
 const $ = (id) => document.getElementById(id);
 const lokal = (d) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+
+let diedit = null;
+
+function berikutnya(t) {
+  const hariIni = lokal(new Date());
+  const hari = t.hari || Number(t.tgl.slice(8));
+  const d = new Date(t.tgl + "T00:00");
+  do {
+    if (t.ulang === "bulanan") {
+      d.setDate(1);
+      d.setMonth(d.getMonth() + 1);
+      d.setDate(Math.min(hari, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+    } else {
+      d.setDate(d.getDate() + (t.ulang === "mingguan" ? 7 : 1));
+    }
+  } while (lokal(d) < hariIni);
+  return { ...t, tgl: lokal(d), hari, selesai: false, lanjut: false };
+}
+
+function selesaiEdit() {
+  diedit = null;
+  $("form").reset();
+  $("tgl").value = lokal(new Date());
+  $("tombol").textContent = "+ Tambah";
+  $("batal").hidden = true;
+}
+
+function mulaiEdit(t) {
+  diedit = t;
+  ["nama", "tgl", "jam"].forEach((k) => ($(k).value = t[k] || ""));
+  $("kategori").value = t.kategori || "Lainnya";
+  $("prioritas").value = t.prioritas || "Biasa";
+  $("ulang").value = t.ulang || "";
+  $("tombol").textContent = "Simpan perubahan";
+  $("batal").hidden = false;
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
 
 function simpan() { localStorage.setItem(KEY, JSON.stringify(data)); render(); }
 
@@ -59,7 +115,8 @@ function render() {
   ];
   $("daftar").replaceChildren();
   grup.forEach(([judul, cocok]) => {
-    const list = data.filter(cocok).sort((a, b) => (a.tgl + a.jam).localeCompare(b.tgl + b.jam));
+    const list = data.filter((t) => cocok(t) && (!$("saring").value || (t.kategori || "Lainnya") === $("saring").value))
+      .sort((a, b) => (b.prioritas === "Penting") - (a.prioritas === "Penting") || (a.tgl + a.jam).localeCompare(b.tgl + b.jam));
     if (!list.length) return;
     const h = document.createElement("h3");
     h.textContent = judul;
@@ -67,13 +124,20 @@ function render() {
     list.forEach((t) => {
       const el = document.createElement("div");
       el.className = "card item" + (t.selesai ? " done" : judul === "Terlewat" ? " late" : "");
-      el.innerHTML = `<input type="checkbox"><div><b></b><small></small></div><button class="del">Hapus</button>`;
+      el.innerHTML = `<input type="checkbox"><div><b></b><small></small><span class="tags"></span></div><button class="act">Edit</button><button class="del">Hapus</button>`;
       el.querySelector("b").textContent = t.nama;
       el.querySelector("small").textContent =
         new Date(t.tgl + "T00:00").toLocaleDateString("id-ID", { weekday: "short", day: "numeric", month: "short" }) + (t.jam ? " · " + t.jam : "");
+      [t.prioritas === "Penting" ? "Penting" : "", t.kategori || "Lainnya", t.ulang ? "↻ " + t.ulang : ""].filter(Boolean).forEach((teks) => {
+        const tag = document.createElement("span");
+        tag.className = "tag" + (teks === "Penting" ? " penting" : "");
+        tag.textContent = teks;
+        el.querySelector(".tags").append(tag);
+      });
+      el.querySelector(".act").onclick = () => mulaiEdit(t);
       el.querySelector("input").checked = t.selesai;
-      el.querySelector("input").onchange = (e) => { t.selesai = e.target.checked; simpan(); };
-      el.querySelector("button").onclick = () => { if (confirm("Hapus?")) { data = data.filter((x) => x !== t); simpan(); } };
+      el.querySelector("input").onchange = (e) => { t.selesai = e.target.checked; if (t.selesai && t.ulang && !t.lanjut) { t.lanjut = true; data.push(berikutnya(t)); } simpan(); };
+      el.querySelector(".del").onclick = () => { if (confirm("Hapus?")) { data = data.filter((x) => x !== t); if (diedit === t) selesaiEdit(); simpan(); } };
       $("daftar").append(el);
     });
   });
@@ -81,11 +145,17 @@ function render() {
 
 $("form").onsubmit = (e) => {
   e.preventDefault();
-  data.push({ nama: $("nama").value.trim(), tgl: $("tgl").value, jam: $("jam").value, selesai: false });
-  e.target.reset();
-  $("tgl").value = lokal(new Date());
+  const isi = { nama: $("nama").value.trim(), tgl: $("tgl").value, jam: $("jam").value, kategori: $("kategori").value, prioritas: $("prioritas").value, ulang: $("ulang").value };
+  isi.hari = Number(isi.tgl.slice(8));
+  if (!isi.nama) return;
+  if (diedit) Object.assign(diedit, isi);
+  else data.push({ ...isi, selesai: false });
+  selesaiEdit();
   simpan();
 };
+$("batal").onclick = selesaiEdit;
+$("saring").onchange = render;
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("./tk-sw.js").catch(() => {});
 $("tgl").value = lokal(new Date());
 render();
 </script>
